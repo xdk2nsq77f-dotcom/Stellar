@@ -1,0 +1,55 @@
+name: Score three shortlisted stellarators
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare scoring files
+        run: |
+          mkdir -p diagnostics
+          if [[ ! -f stellarator_fast.zip ]]; then
+            echo "::error::Upload stellarator_fast.zip to the repository root."
+            exit 1
+          fi
+          python -m zipfile -e stellarator_fast.zip scoring
+      - name: Install the benchmark
+        run: |
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq build-essential cmake gfortran libnetcdf-dev
+            python -m pip install 'constellaration==0.2.6'
+          } 2>&1 | tee diagnostics/install.log
+      - name: Score the control and three candidates with two workers
+        env:
+          JAX_PLATFORMS: cpu
+          OPENBLAS_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          cd scoring
+          python -u evaluate_batch.py control_boundary.json candidates/*.json +            --jobs 2 --target 0.72 --output fast_evaluation.json 2>&1 | tee ../diagnostics/evaluation.log
+      - name: Save scores and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stellarator-fast-evaluation
+          path: |
+            scoring/fast_evaluation.json
+            diagnostics
+          if-no-files-found: warn

@@ -1,0 +1,37 @@
+name: Score stellarator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential cmake gfortran libnetcdf-dev
+      - name: Extract and score both designs
+        env:
+          JAX_PLATFORMS: cpu
+        run: |
+          python -m zipfile -e verify_iteration_02.zip scoring
+          cd scoring
+          bash verify_iteration_02.sh
+      - name: Upload evaluation
+        if: ${{ always() && hashFiles('scoring/evaluation_iteration_02.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stellarator-evaluation
+          path: scoring/evaluation_iteration_02.json
+          if-no-files-found: error

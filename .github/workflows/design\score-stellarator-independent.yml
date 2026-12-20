@@ -1,0 +1,38 @@
+name: Score independently generated stellarators
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential cmake gfortran libnetcdf-dev
+      - name: Install the benchmark
+        run: python -m pip install 'constellaration==0.2.6'
+      - name: Evaluate the independent baseline and candidates
+        env:
+          JAX_PLATFORMS: cpu
+        run: |
+          python -m zipfile -e stellarator_independent.zip scoring
+          cd scoring
+          python -u evaluate_batch.py initial_boundary.json candidates/*.json --target 0.72 --output independent_evaluation.json
+      - if: ${{ always() && hashFiles('scoring/independent_evaluation.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stellarator-independent-evaluation
+          path: scoring/independent_evaluation.json
+          if-no-files-found: error
